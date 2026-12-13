@@ -15,7 +15,7 @@
     lioness: { name: '母狮',   side: +1, grip: 1.10, speed: 0.07, score: 110, heavy: true, crouchAt: 0.30, crouchFor: 0.4, pounce: 0.35 },
     monkey:  { name: '小猿',   side: -1, grip: 0.75, speed: 0.07, friend: true, worth: 1 },
     kala:    { name: '卡拉',   side: -1, grip: 0.85, speed: 0.05, friend: true, worth: 2 },
-    baby:    { name: '幼崽',   side: -1, grip: 0.33, speed: 0,    friend: true, sleeper: true },
+    baby:    { name: '幼崽',   side: -1, grip: 0.55, speed: 0,    friend: true, sleeper: true },   // 试玩版放宽：起摇的头一道浪不该吵醒它
   };
 
   const VINES = {
@@ -29,6 +29,7 @@
   const NEAR = 0.06;          // 浪头标记离生物多近算“在它脚下”
   const STROKE_SPEED = 1.0;   // 手速超过它才算“一下”，也才磨损藤
   const STROKE_MIN = 0.15;    // 一下的最小位移（手幅）
+  const MOTH_LEAD = 0.15;     // 白蛾比真正的相遇点早这么多秒：人看到它到了才动手，浪尖还要半个手势才离手
 
   function rng(seed) { let s = seed >>> 0; return () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 
@@ -39,23 +40,25 @@
       init(g) { for (let i = 0; i < 10; i++) spawn(g, 'bug', 0.15 + i * 0.03, { side: i % 2 ? -1 : 1 }); g.d = { phase: 0, wait: 0 }; },
       direct(g, dt) {
         const d = g.d, alive = g.creatures.filter(c => c.type !== 'bug').length, bugs = g.creatures.filter(c => c.type === 'bug').length;
-        if (d.phase === 0 && bugs <= 5) { d.phase = 1; spawn(g, 'snake', 0.30, { drop: true }); g.stats.firstSnakeAt = g.t + 1; }
+        if (d.phase === 0 && bugs <= 5) { d.phase = 1; g.stats.firstSnakeId = spawn(g, 'snake', 0.30, { drop: true }).id; g.stats.firstSnakeAt = g.t + 1; }
         else if (d.phase === 1 && alive === 0) { d.phase = 2; [0.20, 0.275, 0.35].forEach(x => spawn(g, 'snake', x, { drop: true })); }
         else if (d.phase === 2 && alive === 0) { d.phase = 3; spawn(g, 'snake', 0.985); d.wait = 4; }
         else if (d.phase === 3) { d.wait -= dt; if (d.wait <= 0) { g.rnd() < 0.5 ? spawn(g, 'snake', 0.985) : spawn(g, 'snake', 0.4 + g.rnd() * 0.4, { drop: true }); d.wait = 2.2 + g.rnd() * 2.2; } }
       },
     },
     gorilla: {
-      title: '大猩猩', goal: '一下甩不动它。等白蛾飘到它脚下，再甩一下', vine: 'trunk', budget: 60, lives: false,
-      init(g) { g.d = { wait: 0.5, n: 0 }; },
+      title: '大猩猩', goal: '一下甩不动它。先沉到底，甩到顶马上回底；白蛾快到它脚下时，再来同样的一下', vine: 'trunk', budget: 36, refill: true, lives: false,
+      init(g) { g.d = { wait: 0.5, n: 0, taught: false }; },
       direct(g, dt) {
-        const d = g.d; if (g.creatures.some(c => c.type === 'gorilla')) return;
-        d.wait -= dt; if (d.wait > 0) return;
-        spawn(g, 'gorilla', d.n === 0 ? 0.45 : 0.45 + g.rnd() * 0.35, { drop: true, speed: d.n === 0 ? 0.03 : 0.05 }); d.n++; d.wait = 1.5;
+        const d = g.d; if (g.creatures.length) return;
+        d.wait -= dt; if (d.wait > 0) return; d.wait = 1.5;
+        // 先来一只豹教“大甩”：小抖甩不动它，甩飞过一只才放大猩猩
+        if (!d.taught) { if (g.stats.kills > 0) d.taught = true; else { spawn(g, 'leopard', 0.6, { drop: true, speed: 0.04 }); return; } }
+        spawn(g, 'gorilla', d.n === 0 ? 0.45 : 0.45 + g.rnd() * 0.35, { drop: true, speed: d.n === 0 ? 0.03 : 0.05 }); d.n++;
       },
     },
     escort: {
-      title: '大猩猩 + 小猿', goal: '甩掉大猩猩，别甩掉吊在藤下的小猿', vine: 'trunk', budget: 36, lives: false,
+      title: '大猩猩 + 小猿', goal: '用同样的两下甩掉大猩猩，别甩掉吊在藤下的小猿', vine: 'trunk', budget: 36, refill: true, lives: false,
       init(g) { g.d = { wait: 0.5, mwait: 2.5, n: 0 }; },
       direct(g, dt) {
         const d = g.d;
@@ -94,7 +97,7 @@
       tribe: 3, knife: true, over: false, budget: o.budget ?? st.budget, snapPause: 0,
       assist: o.assist !== false, stackKills: 0, score: 0, mult: 1,
       stroke: null, strokeIdle: 0, lastMarker: null, hLast: 0,
-      stats: { strokes: 0, kills: 0, stack: 0, echo: 0, leaked: 0, saved: 0, lost: 0, woke: 0, snaps: 0, firstSnakeAt: null, firstSnakeKill: null },
+      stats: { strokes: 0, kills: 0, stack: 0, clean: 0, blind: 0, echo: 0, leaked: 0, saved: 0, lost: 0, lostSnap: 0, woke: 0, snaps: 0, firstSnakeId: null, firstSnakeAt: null, firstSnakeKill: null, firstSnakeLeaked: false },
     };
     g.direct = o.direct === false ? null : st.direct;
     if (o.init !== false) st.init(g);
@@ -120,7 +123,7 @@
   }
   function moth(g) {                      // 白蛾：此刻再出手，两浪在它这里相遇。飞在回波将要鼓起的那一侧
     const m = g.lastMarker; if (!m || g.vineType.absorb) return null;
-    const d = g.vine.c * (g.t - m.t); if (d < 0 || d > 2) return null;
+    const d = g.vine.c * (g.t - m.t + MOTH_LEAD); if (d < 0 || d > 2) return null;
     return { x: 1 - d / 2, side: g.vineType.freeEnd ? m.dir : -m.dir, marker: m };
   }
   function addStroke(g, s) {
@@ -128,8 +131,11 @@
     g.stats.strokes++;
     const last = g.lastMarker;
     // 上去马上回来 = 一道浪：把回程并进上一下，标记放在两下的正中
-    if (last && last.kind === 'step' && s.dir === -last.dir && s.tPeak - last.tPeak < 0.3 && Math.abs(s.disp) >= 0.5 * last.amp) {
-      last.kind = 'pulse'; last.t = (last.tPeak + s.tPeak) / 2; return;
+    if (last && last.kind === 'step' && s.dir === -last.dir && s.tPeak - last.tPeak < 0.3) {
+      const a = Math.abs(s.disp);
+      if (a >= 0.5 * last.amp && a <= 1.5 * last.amp) { last.kind = 'pulse'; last.t = (last.tPeak + s.tPeak) / 2; return; }
+      // 新的一下明显更大：上一下只是蓄力（先沉到底），让新的一下接管标记
+      if (a > 1.5 * last.amp) { last.t = last.tPeak = s.tPeak; last.dir = s.dir; last.amp = a; last.echoed = false; g.events.push({ type: 'stroke', t: g.t, dir: s.dir, amp: a }); return; }
     }
     const m = { id: g.nextId++, t: s.tPeak, tPeak: s.tPeak, dir: s.dir, amp: Math.abs(s.disp), kind: 'step', echoed: false };
     g.markers.push(m); g.lastMarker = m;
@@ -175,12 +181,13 @@
       if (!over && cr.state !== 'hang') continue;
       if (T.sleeper) { if (over && cr.awake <= 0) { cr.awake = 3; g.stats.woke++; g.events.push({ type: 'woke', id: cr.id, t: g.t, x: cr.x }); } continue; }
       if (T.friend) {
-        if (cr.state === 'ok' && over && !cr.hungOnce) { cr.state = 'hang'; cr.hungOnce = true; cr.hangFrom = g.t; cr.hangUntil = g.t + 1.2; g.events.push({ type: 'hang', id: cr.id, t: g.t, x: cr.x }); continue; }
+        if (cr.state === 'ok' && over && !cr.hungOnce) { cr.state = 'hang'; cr.hungOnce = true; cr.rearm = false; cr.hangFrom = g.t; cr.hangUntil = g.t + 1.2; g.events.push({ type: 'hang', id: cr.id, t: g.t, x: cr.x }); continue; }
         // 把它甩成单手的那道浪（连同它的回波）不会再把它甩落；只有之后新出的浪才会
         const fresh = g.markers.some(m => m.t > cr.hangFrom && near(g, m, cr.x));
         if (cr.state === 'hang') {
+          if (cr.S < 0.25 * cr.grip) cr.rearm = true;          // 先等原来那道浪过去，再记新账
           if (g.t >= cr.hangUntil) cr.state = 'ok';
-          if (!(fresh && cr.S > 0.5 * cr.grip)) continue;
+          if (!(cr.rearm && fresh && cr.S > 0.5 * cr.grip)) continue;   // 单手吊着时只抓得住一半
         } else if (cr.hungOnce && !fresh && g.t - cr.hangFrom < 4) continue;
       }
       g.creatures.splice(i, 1); fling(g, cr, T);
@@ -191,34 +198,50 @@
   function near(g, m, x) { const p = markerPos(g, m); return !!p && Math.abs(p.x - x) <= NEAR; }
 
   function fling(g, cr, T) {
-    const here = g.markers.filter(m => near(g, m, cr.x));
-    const stack = here.length >= 2, echo = here.some(m => markerPos(g, m).bounces >= 1);
+    // 叠浪：一个去程标记和一个回程标记的相遇点落在它的判定宽度内，而且相遇时刻就在眼前
+    const widen = T.heavy && g.assist && g.stackKills < 3 ? 2 : 1, half = 0.025 * widen + NEAR;
+    const ps = g.markers.map(m => markerPos(g, m)).filter(Boolean);
+    let stack = false;
+    for (const a of ps) for (const b of ps) if (a.bounces % 2 === 0 && b.bounces % 2 === 1) {
+      const xm = (a.x + b.x) / 2, dtm = (b.x - a.x) / (2 * g.vine.c);
+      if (Math.abs(xm - cr.x) <= half && Math.abs(dtm) <= 0.2) stack = true;
+    }
+    const echo = ps.some(p => p.bounces >= 1 && Math.abs(p.x - cr.x) <= half + 0.1);
     if (T.friend) { g.stats.lost++; g.mult = 1; g.events.push({ type: 'lost', id: cr.id, what: cr.type, x: cr.x, t: g.t, stack, echo }); return; }
     g.stats.kills++; if (stack) { g.stats.stack++; if (T.heavy) g.stackKills++; } if (echo) g.stats.echo++;
-    if (cr.type === 'snake' && g.stats.firstSnakeKill === null && g.stats.firstSnakeAt !== null) g.stats.firstSnakeKill = g.t - g.stats.firstSnakeAt;
+    // 重型敌人：最近两秒多只出过两道浪 = 瞄准的两下；更多 = 连甩撞上的
+    const recent = g.markers.filter(m => g.t - m.t <= 2.2).length;
+    if (T.heavy) { g.stats[recent <= 2 ? 'clean' : 'blind']++; if (g.stage.refill) g.vine.wear = 0; }
+    if (cr.id === g.stats.firstSnakeId) g.stats.firstSnakeKill = g.t - g.stats.firstSnakeAt;
     const pts = Math.round(T.score * (stack ? 3 : echo ? 2 : 1) * g.mult); g.score += pts;
-    g.events.push({ type: 'fling', id: cr.id, what: cr.type, x: cr.x, side: cr.side, t: g.t, stack, echo, heavy: !!T.heavy, pts });
+    g.events.push({ type: 'fling', id: cr.id, what: cr.type, x: cr.x, side: cr.side, t: g.t, stack, echo, heavy: !!T.heavy, clean: recent <= 2, pts });
   }
   function arrive(g, cr, T) {
     if (T.friend) {
       g.stats.saved++; g.tribe = Math.min(6, g.tribe + (T.worth || 1)); g.mult = Math.min(3, g.mult + 0.25);
       g.events.push({ type: 'saved', id: cr.id, what: cr.type, t: g.t }); return;
     }
-    g.stats.leaked++;
+    if (g.over) return;
+    g.stats.leaked++; if (cr.id === g.stats.firstSnakeId) g.stats.firstSnakeLeaked = true;
     if (!g.stage.lives) { g.events.push({ type: 'leak', id: cr.id, what: cr.type, t: g.t, knife: false }); return; }
     if (g.knife) { g.knife = false; g.events.push({ type: 'leak', id: cr.id, what: cr.type, t: g.t, knife: true }); return; }
-    g.tribe--; g.events.push({ type: 'leak', id: cr.id, what: cr.type, t: g.t, knife: false, tribe: g.tribe });
+    g.tribe = Math.max(0, g.tribe - 1); g.events.push({ type: 'leak', id: cr.id, what: cr.type, t: g.t, knife: false, tribe: g.tribe });
     if (g.tribe <= 0) { g.over = true; g.events.push({ type: 'over', t: g.t }); }
   }
   function snap(g) {                      // 藤断了：对面那截连同上面的一切掉下去
+    if (g.over) return;
     const v = g.vine; g.stats.snaps++;
-    for (const cr of g.creatures) if (TYPES[cr.type].friend && !TYPES[cr.type].sleeper) g.stats.lost++;
+    for (const cr of g.creatures) {
+      const T = TYPES[cr.type];
+      if (T.friend && !T.sleeper) { g.stats.lostSnap++; g.events.push({ type: 'lost', id: cr.id, what: cr.type, x: cr.x, t: g.t, snap: true }); }
+      else if (T.heavy && !g.stage.lives) { g.stats.leaked++; g.events.push({ type: 'leak', id: cr.id, what: cr.type, t: g.t, knife: false, snap: true }); }   // 练习场景：断藤不算把它打掉
+    }
     g.creatures = g.creatures.filter(c => TYPES[c.type].sleeper); for (const c of g.creatures) c.y = null;
     g.markers.length = 0; g.lastMarker = null;
     v.u.fill(v.hPrev); if (!v.freeEnd) for (let i = 0; i <= v.M; i++) v.u[i] = v.hPrev * (1 - i / v.M);
     v.vel.fill(0); v.slope = 0; v.wear = 0; g.snapPause = 2; g.mult = 1;
     g.events.push({ type: 'snap', t: g.t });
-    if (g.stage.lives) { g.tribe--; if (g.tribe <= 0) { g.over = true; g.events.push({ type: 'over', t: g.t }); } }
+    if (g.stage.lives) { g.tribe = Math.max(0, g.tribe - 1); if (g.tribe <= 0) { g.over = true; g.events.push({ type: 'over', t: g.t }); } }
   }
 
   // ---------- 对外 ----------
@@ -226,5 +249,5 @@
   function advance(g) { if (g.over) { g.input.q.length = 0; return; } Sim.advance(g.vine, g.input, () => { if (!g.over) stepRules(g); }); }
   function drain(g) { const e = g.events; g.events = []; return e; }
 
-  return { TYPES, VINES, STAGES, HAND_X, createGame, spawn, pushPointer, advance, drain, moth, markerPos };
+  return { TYPES, VINES, STAGES, HAND_X, MOTH_LEAD, createGame, spawn, pushPointer, advance, drain, moth, markerPos };
 });
