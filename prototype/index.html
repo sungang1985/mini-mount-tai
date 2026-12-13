@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>小泰山抖藤 灰盒原型</title>
+<meta name="claude:search" content="小泰山抖藤的灰盒原型，一个可以直接玩的网页小游戏。你握着一根藤的一头，上下拖动手指或鼠标，抖出真实的波浪，把沿藤走来的蛇、豹和大猩猩甩下去，同时别甩掉吊在藤下的小猿。画面是皮影幕布上的剪影，顶部可以切换五个试玩场景。">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Ma+Shan+Zheng&display=swap" rel="stylesheet">
+<style>
+  /* 布局：一块占满屏幕的皮影幕布（canvas），顶上一条细细的场景签条。单一主题：灯后幕布。 */
+  :root {
+    color-scheme: light;
+    --screen: #f3e6c4;      /* 灯后幕布 */
+    --screen-edge: #b89a5e; /* 幕布暗角 */
+    --ink: #1f1a17;         /* 皮影的墨色 */
+    --vine: #2f6b3f;        /* 藤 */
+    --kin: #1d5b78;         /* 族人：靛蓝 */
+    --seal: #b3261e;        /* 朱砂印 */
+    --lamp: #f0b429;        /* 灯与萤火 */
+    --font-display: "Ma Shan Zheng", "STKaiti", "KaiTi", "Kaiti SC", serif;
+    --font-body: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+  }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--ink); color: var(--ink); font-family: var(--font-body); overflow: hidden; overscroll-behavior: none; }
+  #c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; user-select: none; -webkit-user-select: none; cursor: none; }
+  #bar { position: fixed; z-index: 3; left: 0; right: 0; top: 0; display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 12px; align-items: center; pointer-events: none; }
+  #bar button { pointer-events: auto; font: 15px/1 var(--font-body); padding: 8px 10px; min-height: 34px; border: 1.5px solid var(--ink); border-radius: 3px; background: rgba(243, 230, 196, 0.82); color: var(--ink); cursor: pointer; }
+  #bar button[aria-pressed="true"] { background: var(--ink); color: var(--screen); }
+  #bar button:focus-visible, #start button:focus-visible { outline: 3px solid var(--seal); outline-offset: 2px; }
+  #bar .gap { flex: 1 1 12px; }
+  #start { position: fixed; z-index: 2; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; background: rgba(31, 26, 23, 0.55); cursor: pointer; }
+  #start[hidden] { display: none; }
+  #start .card { max-width: 30em; padding: 22px 24px 20px; background: var(--screen); border: 2px solid var(--ink); border-radius: 4px; box-shadow: 0 0 0 6px rgba(243, 230, 196, 0.25); }
+  #start h1 { margin: 0 0 4px; font: 400 44px/1.1 var(--font-display); letter-spacing: 0.06em; text-wrap: balance; }
+  #start p { margin: 8px 0 0; font-size: 16px; line-height: 1.6; }
+  #start .goal { font-size: 18px; }
+  #start .seal { display: inline-block; margin-top: 14px; padding: 8px 16px; font: 400 24px/1 var(--font-display); color: var(--seal); border: 2.5px solid var(--seal); border-radius: 5px; background: none; cursor: pointer; }
+  #start small { display: block; margin-top: 12px; font-size: 13px; opacity: 0.75; line-height: 1.5; }
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="游戏画面：一根横跨峡谷的藤"></canvas>
+<div id="bar">
+  <button type="button" id="s-snakes" data-stage="snakes" aria-pressed="true">一 蛇</button>
+  <button type="button" id="s-gorilla" data-stage="gorilla" aria-pressed="false">二 大猩猩</button>
+  <button type="button" id="s-escort" data-stage="escort" aria-pressed="false">三 护小猿</button>
+  <button type="button" id="s-rock" data-stage="rock" aria-pressed="false">四 摇</button>
+  <button type="button" id="s-full" data-stage="full" aria-pressed="false">五 一根藤</button>
+  <span class="gap"></span>
+  <button type="button" id="b-moth" aria-pressed="true">白蛾</button>
+  <button type="button" id="b-sound" aria-pressed="true">声音</button>
+  <button type="button" id="b-again">重来</button>
+</div>
+<div id="start">
+  <div class="card">
+    <h1 id="st-title">小泰山 抖藤</h1>
+    <p class="goal" id="st-goal"></p>
+    <p id="st-how"></p>
+    <button type="button" class="seal" id="st-go">握住藤头</button>
+    <small id="st-note">灰盒原型：方块和剪影只是占位。顶上的签条可以换场景。</small>
+  </div>
+</div>
+<script src="sim.js"></script>
+<script src="core.js"></script>
+<script src="main.js"></script>
+</body>
+</html>
